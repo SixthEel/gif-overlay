@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
     {
         if (_allowClose)
         {
+            SaveState();
             base.OnClosing(e);
             return;
         }
@@ -272,6 +274,142 @@ public partial class MainWindow : Window
         _manager.SetMagicWandColor(null);
     }
 
+    public void LoadState()
+    {
+        try
+        {
+            var path = GetStatePath();
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var json = File.ReadAllText(path);
+            var state = JsonSerializer.Deserialize<AppState>(json);
+            if (state is null)
+            {
+                return;
+            }
+
+            _manager.SetScalePercent(state.GlobalScale);
+            _manager.SetClickThroughEnabled(state.ClickThrough);
+            _manager.SetOverlayOpacity(state.Opacity);
+            if (state.MagicWandColor is null)
+            {
+                _manager.SetMagicWandColor(null);
+            }
+            else
+            {
+                try { _manager.SetMagicWandColor(Color.Parse(state.MagicWandColor)); }
+                catch { _manager.SetMagicWandColor(null); }
+            }
+
+            ScaleSlider.Value = _manager.ScalePercent;
+            ClickThroughCheckBox.IsChecked = _manager.ClickThroughEnabled;
+            OpacitySlider.Value = _manager.OverlayOpacity * 100.0;
+            UpdateScaleLabel();
+            UpdateOpacityLabel();
+
+            foreach (var p in state.LoadedGifs)
+            {
+                if (_manager.AddGifFile(p))
+                {
+                    _entries.Add(GifListEntry.FromPath(p));
+                }
+            }
+
+            foreach (var os in state.Overlays)
+            {
+                try
+                {
+                    var overlay = _manager.ShowGif(os.Path);
+                    overlay.ScalePercent = os.ScalePercent;
+                    overlay.ClickThroughEnabled = os.ClickThrough;
+                    overlay.OverlayOpacity = os.Opacity;
+                    if (os.MagicWandColor is null)
+                    {
+                        overlay.MagicWandColor = null;
+                    }
+                    else
+                    {
+                        try { overlay.MagicWandColor = Color.Parse(os.MagicWandColor); }
+                        catch { overlay.MagicWandColor = null; }
+                    }
+
+                    if (overlay is GifOverlayWindow w)
+                    {
+                        w.Position = new PixelPoint(os.X, os.Y);
+                        w.Rotation = os.Rotation;
+                    }
+                }
+                catch
+                {
+                    // Skip overlays that can no longer be loaded.
+                }
+            }
+
+            UpdateStatus();
+        }
+        catch
+        {
+            // State restore is best-effort.
+        }
+    }
+
+    public void SaveState()
+    {
+        try
+        {
+            var state = new AppState
+            {
+                LoadedGifs = _manager.LoadedGifPaths.ToList(),
+                GlobalScale = _manager.ScalePercent,
+                ClickThrough = _manager.ClickThroughEnabled,
+                Opacity = _manager.OverlayOpacity,
+                MagicWandColor = _manager.MagicWandColor?.ToString(),
+            };
+
+            foreach (var overlay in _manager.ActiveOverlays)
+            {
+                if (overlay is not GifOverlayWindow w)
+                {
+                    continue;
+                }
+
+                state.Overlays.Add(new OverlayState
+                {
+                    Path = w.GifPath,
+                    X = w.Position.X,
+                    Y = w.Position.Y,
+                    ScalePercent = w.ScalePercent,
+                    Rotation = w.Rotation,
+                    ClickThrough = w.ClickThroughEnabled,
+                    Opacity = w.OverlayOpacity,
+                    MagicWandColor = w.MagicWandColor?.ToString(),
+                });
+            }
+
+            var dir = Path.GetDirectoryName(GetStatePath());
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            var json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(GetStatePath(), json);
+        }
+        catch
+        {
+            // State save is best-effort.
+        }
+    }
+
+    private static string GetStatePath()
+    {
+        var dir = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(dir, "GifOverlay", "state.json");
+    }
+
     private void CreateTrayIcon()
     {
         try
@@ -284,6 +422,7 @@ public partial class MainWindow : Window
             var exitItem = new NativeMenuItem("Exit");
             exitItem.Click += (_, _) =>
             {
+                SaveState();
                 _allowClose = true;
                 Close();
             };
@@ -316,7 +455,11 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    private void OnManagerStateChanged(object? sender, EventArgs e) => UpdateStatus();
+    private void OnManagerStateChanged(object? sender, EventArgs e)
+    {
+        UpdateStatus();
+        SaveState();
+    }
 
     private void CloseAllGifs() => _manager.CloseAll();
 

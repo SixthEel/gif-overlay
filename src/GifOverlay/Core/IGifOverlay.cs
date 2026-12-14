@@ -1,4 +1,5 @@
 using System;
+using Avalonia;
 using Avalonia.Media;
 
 namespace GifOverlay.Core;
@@ -26,6 +27,15 @@ public interface IGifOverlay : IDisposable
 
     /// <summary>Overall overlay opacity (0.0 - 1.0).</summary>
     double OverlayOpacity { get; set; }
+
+    /// <summary>Window position in physical pixels.</summary>
+    PixelPoint Position { get; set; }
+
+    /// <summary>Rotation in degrees.</summary>
+    double Rotation { get; set; }
+
+    /// <summary>Rotation in degrees (alias for <see cref="Rotation"/>).</summary>
+    double RotationDegrees { get; set; }
 
     /// <summary>
     /// Whether this platform actually implements click-through for this overlay.

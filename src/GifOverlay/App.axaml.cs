@@ -23,7 +23,9 @@ public partial class App : Application
             }
             else
             {
-                desktop.MainWindow = new MainWindow();
+                var mainWindow = new MainWindow();
+                desktop.MainWindow = mainWindow;
+                mainWindow.LoadState();
             }
         }
 

@@ -41,6 +41,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
     private GifImage? _gifImageControl;
 
     private double _scalePercent;
+    private double _rotation;
     private bool _clickThroughEnabled;
     private Color? _magicWandColor;
     private double _overlayOpacity = 1.0;
@@ -93,6 +94,8 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
         _clickThrough = new ClickThroughController(this);
 
+        RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+
         RebuildContent();
 
         ApplyScale();
@@ -100,6 +103,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, OnPointerReleased, RoutingStrategies.Tunnel);
+        AddHandler(PointerWheelChangedEvent, OnPointerWheelChanged, RoutingStrategies.Tunnel);
     }
 
     public PixelSize OriginalSize => _originalSize;
@@ -200,6 +204,22 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
             _overlayOpacity = Math.Clamp(value, 0.0, 1.0);
             Opacity = _overlayOpacity;
         }
+    }
+
+    public double Rotation
+    {
+        get => _rotation;
+        set
+        {
+            _rotation = value;
+            UpdateTransform();
+        }
+    }
+
+    public double RotationDegrees
+    {
+        get => _rotation;
+        set => Rotation = value;
     }
 
     public void ShowOverlay() => Show();
@@ -526,6 +546,11 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         }
     }
 
+    private void UpdateTransform()
+    {
+        RenderTransform = new RotateTransform(_rotation);
+    }
+
     private void ApplyScale()
     {
         var factor = _scalePercent / 100.0;
@@ -557,6 +582,10 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         _clickThrough.TrySet(_clickThroughEnabled);
     }
 
+    private bool _isRotating;
+    private double _rotationStart;
+    private double _pointerStartAngle;
+
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_clickThroughEnabled)
@@ -565,44 +594,78 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         }
 
         var point = e.GetCurrentPoint(this);
-        if (!point.Properties.IsLeftButtonPressed)
+        if (point.Properties.IsLeftButtonPressed)
         {
+            _isDragging = true;
+            _dragGrabOffset = ToPhysicalPixels(point.Position);
+            Cursor = _dragCursor;
+            e.Pointer.Capture(this);
+            e.Handled = true;
             return;
         }
 
-        _isDragging = true;
-        _dragGrabOffset = ToPhysicalPixels(point.Position);
-        Cursor = _dragCursor;
-        e.Pointer.Capture(this);
-        e.Handled = true;
+        if (point.Properties.IsRightButtonPressed)
+        {
+            _isRotating = true;
+            _rotationStart = _rotation;
+            _pointerStartAngle = Math.Atan2(point.Position.Y - Height / 2.0, point.Position.X - Width / 2.0);
+            Cursor = _dragCursor;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+        }
     }
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_isDragging)
+        if (_isDragging)
         {
+            var offset = ToPhysicalPixels(e.GetPosition(this));
+
+            Position = new PixelPoint(
+                Position.X + offset.X - _dragGrabOffset.X,
+                Position.Y + offset.Y - _dragGrabOffset.Y);
+
+            e.Handled = true;
             return;
         }
 
-        var offset = ToPhysicalPixels(e.GetPosition(this));
-
-        Position = new PixelPoint(
-            Position.X + offset.X - _dragGrabOffset.X,
-            Position.Y + offset.Y - _dragGrabOffset.Y);
-
-        e.Handled = true;
+        if (_isRotating)
+        {
+            var pos = e.GetPosition(this);
+            var angle = Math.Atan2(pos.Y - Height / 2.0, pos.X - Width / 2.0);
+            Rotation = _rotationStart + (angle - _pointerStartAngle) * 180.0 / Math.PI;
+            e.Handled = true;
+        }
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_isDragging)
+        if (_isDragging)
+        {
+            _isDragging = false;
+            Cursor = _idleCursor;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (_isRotating)
+        {
+            _isRotating = false;
+            Cursor = _idleCursor;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (_clickThroughEnabled)
         {
             return;
         }
 
-        _isDragging = false;
-        Cursor = _idleCursor;
-        e.Pointer.Capture(null);
+        ScalePercent = ScalePercent + e.Delta.Y * 10;
         e.Handled = true;
     }
 

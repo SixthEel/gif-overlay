@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media;
 using GifOverlay.Core;
 
@@ -341,6 +342,16 @@ public class GifManagerTests
         public bool ClickThroughEnabled { get; set; }
 
         public bool SupportsClickThrough => true;
+
+        public PixelPoint Position { get; set; }
+
+        public double Rotation { get; set; }
+
+        public double RotationDegrees
+        {
+            get => Rotation;
+            set => Rotation = value;
+        }
 
         public Color? ChromaKeyColor { get; set; }
 
