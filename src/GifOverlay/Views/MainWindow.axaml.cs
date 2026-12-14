@@ -326,6 +326,7 @@ public partial class MainWindow : Window
                     overlay.ScalePercent = os.ScalePercent;
                     overlay.ClickThroughEnabled = os.ClickThrough;
                     overlay.OverlayOpacity = os.Opacity;
+                    overlay.HoverFadeEnabled = os.HoverFade;
                     if (os.MagicWandColor is null)
                     {
                         overlay.MagicWandColor = null;
@@ -386,6 +387,7 @@ public partial class MainWindow : Window
                     ClickThrough = w.ClickThroughEnabled,
                     Opacity = w.OverlayOpacity,
                     MagicWandColor = w.MagicWandColor?.ToString(),
+                    HoverFade = w.HoverFadeEnabled,
                 });
             }
 

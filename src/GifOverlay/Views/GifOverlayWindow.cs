@@ -43,6 +43,10 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
     private double _scalePercent;
     private double _rotation;
     private bool _clickThroughEnabled;
+    private bool _hoverFadeEnabled;
+    private bool _isHovering;
+    private DispatcherTimer? _fadeTimer;
+    private double _fadeTarget;
     private Color? _magicWandColor;
     private double _overlayOpacity = 1.0;
     private bool _isDragging;
@@ -93,6 +97,12 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         Opacity = _overlayOpacity;
 
         _clickThrough = new ClickThroughController(this);
+
+        var hoverItem = new MenuItem { Header = "Fade on hover", ToggleType = MenuItemToggleType.CheckBox, IsChecked = false };
+        hoverItem.Click += (_, _) => HoverFadeEnabled = hoverItem.IsChecked == true;
+        var menu = new ContextMenu();
+        menu.Items.Add(hoverItem);
+        ContextMenu = menu;
 
         RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
 
@@ -202,7 +212,24 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         set
         {
             _overlayOpacity = Math.Clamp(value, 0.0, 1.0);
-            Opacity = _overlayOpacity;
+            if (_fadeTimer is null || !_isHovering)
+            {
+                Opacity = _overlayOpacity;
+            }
+        }
+    }
+
+    public bool HoverFadeEnabled
+    {
+        get => _hoverFadeEnabled;
+        set
+        {
+            _hoverFadeEnabled = value;
+            if (!_hoverFadeEnabled)
+            {
+                StopFade();
+                Opacity = _overlayOpacity;
+            }
         }
     }
 
@@ -246,6 +273,58 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         {
             StartFrameTimer();
         }
+    }
+
+    protected override void OnPointerEntered(PointerEventArgs e)
+    {
+        base.OnPointerEntered(e);
+        if (!_hoverFadeEnabled || _clickThroughEnabled)
+        {
+            return;
+        }
+
+        _isHovering = true;
+        _fadeTarget = _overlayOpacity * 0.5;
+        StartFade();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (!_hoverFadeEnabled)
+        {
+            return;
+        }
+
+        _isHovering = false;
+        _fadeTarget = _overlayOpacity;
+        StartFade();
+    }
+
+    private void StartFade()
+    {
+        _fadeTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _fadeTimer.Tick -= OnFadeTick;
+        _fadeTimer.Tick += OnFadeTick;
+        _fadeTimer.Start();
+    }
+
+    private void StopFade()
+    {
+        _fadeTimer?.Stop();
+    }
+
+    private void OnFadeTick(object? sender, EventArgs e)
+    {
+        var diff = _fadeTarget - Opacity;
+        if (Math.Abs(diff) < 0.01)
+        {
+            Opacity = _fadeTarget;
+            _fadeTimer?.Stop();
+            return;
+        }
+
+        Opacity += diff * 0.2;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -687,6 +766,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         _cleanedUp = true;
 
         StopFrameTimer();
+        _fadeTimer?.Stop();
 
         _clickThrough.Dispose();
 

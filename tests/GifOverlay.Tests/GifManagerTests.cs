@@ -363,6 +363,8 @@ public class GifManagerTests
 
         public double OverlayOpacity { get; set; } = 1.0;
 
+        public bool HoverFadeEnabled { get; set; }
+
         public bool IsClosed { get; private set; }
 
         public bool Disposed { get; private set; }

@@ -28,6 +28,9 @@ public interface IGifOverlay : IDisposable
     /// <summary>Overall overlay opacity (0.0 - 1.0).</summary>
     double OverlayOpacity { get; set; }
 
+    /// <summary>When true, the overlay fades to half opacity while the mouse hovers over it.</summary>
+    bool HoverFadeEnabled { get; set; }
+
     /// <summary>Window position in physical pixels.</summary>
     PixelPoint Position { get; set; }
 

@@ -21,6 +21,8 @@ public sealed class OverlayState
     public double Opacity { get; set; } = 1.0;
 
     public string? MagicWandColor { get; set; }
+
+    public bool HoverFade { get; set; }
 }
 
 /// <summary>Persisted application state, restored on the next start.</summary>
