@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GifOverlay/GifOverlay.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GifOverlay.Tests/GifOverlay.Tests.csproj" />
+  </Folder>
+</Solution>
