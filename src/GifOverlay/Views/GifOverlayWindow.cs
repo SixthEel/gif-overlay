@@ -32,18 +32,17 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
     private PixelSize _originalSize;
 
     // Chroma-key rendering for GIFs (SkiaSharp-decoded frames).
-    private SKBitmap[]? _gifFrames;
+    private Bitmap[]? _gifFrameBitmaps;
     private int[]? _gifDurations;
     private int _currentFrame;
     private DispatcherTimer? _frameTimer;
     private Image? _frameImage;
-    private WriteableBitmap? _frameWriteable;
 
     private GifImage? _gifImageControl;
 
     private double _scalePercent;
     private bool _clickThroughEnabled;
-    private Color? _chromaKeyColor;
+    private Color? _magicWandColor;
     private double _overlayOpacity = 1.0;
     private bool _isDragging;
     private PixelPoint _dragGrabOffset;
@@ -58,7 +57,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         GifPath = gifPath;
         _scalePercent = Math.Clamp(scalePercent, GifManager.MinScalePercent, GifManager.MaxScalePercent);
         _clickThroughEnabled = clickThroughEnabled;
-        _chromaKeyColor = chromaKeyColor;
+        _magicWandColor = chromaKeyColor;
         _overlayOpacity = Math.Clamp(overlayOpacity, 0.0, 1.0);
 
         Title = Path.GetFileName(gifPath);
@@ -73,7 +72,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         }
         else
         {
-            _staticBitmap = LoadStaticBitmap(gifPath, _chromaKeyColor);
+            _staticBitmap = LoadStaticBitmap(gifPath, _magicWandColor);
             _originalSize = _staticBitmap.PixelSize;
         }
 
@@ -149,15 +148,32 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
     public Color? ChromaKeyColor
     {
-        get => _chromaKeyColor;
+        get => _magicWandColor;
+        set => MagicWandColor = value;
+    }
+
+    public Color? MagicWandColor
+    {
+        get => _magicWandColor;
         set
         {
-            if (_chromaKeyColor == value)
+            if (_magicWandColor == value)
             {
                 return;
             }
 
-            _chromaKeyColor = value;
+            _magicWandColor = value;
+
+            if (_isGif && _gifFrameBitmaps is not null)
+            {
+                foreach (var b in _gifFrameBitmaps)
+                {
+                    try { b.Dispose(); } catch { }
+                }
+                _gifFrameBitmaps = null;
+                _gifDurations = null;
+                _currentFrame = 0;
+            }
 
             if (!_isGif && _staticBitmap is not null)
             {
@@ -169,7 +185,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
                 catch
                 {
                 }
-                _staticBitmap = LoadStaticBitmap(GifPath, _chromaKeyColor);
+                _staticBitmap = LoadStaticBitmap(GifPath, _magicWandColor);
             }
 
             RebuildContent();
@@ -206,7 +222,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         _positioned = true;
         ApplyClickThrough();
 
-        if (_isGif && _chromaKeyColor is not null)
+        if (_isGif && _magicWandColor is not null)
         {
             StartFrameTimer();
         }
@@ -244,7 +260,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
         if (_isGif)
         {
-            if (_chromaKeyColor is null)
+            if (_magicWandColor is null)
             {
                 _gifImageControl ??= new GifImage
                 {
@@ -280,7 +296,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
     private void EnsureGifFrames()
     {
-        if (_gifFrames is not null)
+        if (_gifFrameBitmaps is not null)
         {
             return;
         }
@@ -301,64 +317,125 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
             var info = codec.Info;
             var count = Math.Max(1, codec.FrameCount);
-            var frames = new SKBitmap[count];
+            var frames = new Bitmap[count];
             var durations = new int[count];
 
             int prior = -1;
             for (int i = 0; i < count; i++)
             {
-                var bitmap = new SKBitmap(info.Width, info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+                using var bitmap = new SKBitmap(info.Width, info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
                 var opts = new SKCodecOptions(i, prior);
                 codec.GetPixels(info, bitmap.GetPixels(), opts);
 
-                // Chroma key: make matching pixels transparent.
-                if (_chromaKeyColor is { } key)
+                // Magic wand: remove the selected color connected to the four corners.
+                if (_magicWandColor is { } key)
                 {
-                    ApplyChromaKey(bitmap, key);
+                    ApplyMagicWand(bitmap, key);
                 }
 
-                frames[i] = bitmap;
+                using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+                using var ms = data.AsStream();
+                frames[i] = new Bitmap(ms);
+
                 durations[i] = Math.Max(10, codec.FrameInfo[i].Duration);
                 prior = i;
             }
 
-            _gifFrames = frames;
+            _gifFrameBitmaps = frames;
             _gifDurations = durations;
             _currentFrame = 0;
         }
         catch
         {
             // Fall back to original GifImage if decoding fails.
-            _chromaKeyColor = null;
+            _magicWandColor = null;
             _isGif = true;
             _gifImageControl ??= new GifImage { Source = _gifSource, Stretch = Stretch.Fill, StretchDirection = StretchDirection.Both };
             Content = _gifImageControl;
         }
     }
 
-    private void ApplyChromaKey(SKBitmap bitmap, Color key)
+    private static void ApplyMagicWand(SKBitmap bitmap, Color key, int tolerance = 20)
     {
-        var pixels = bitmap.GetPixels();
         int w = bitmap.Width;
         int h = bitmap.Height;
+        if (w == 0 || h == 0)
+        {
+            return;
+        }
+
+        int rowBytes = bitmap.RowBytes;
+        var pixels = bitmap.GetPixels();
         unsafe
         {
-            var ptr = (byte*)pixels.ToPointer();
-            for (int y = 0; y < h; y++)
+            byte* basePtr = (byte*)pixels.ToPointer();
+            var visited = new bool[w * h];
+            int tol2 = tolerance * tolerance;
+
+            bool Matches(int x, int y)
             {
-                for (int x = 0; x < w; x++)
+                int idx = y * rowBytes + x * 4;
+                byte b = basePtr[idx];
+                byte g = basePtr[idx + 1];
+                byte r = basePtr[idx + 2];
+                int dr = r - key.R;
+                int dg = g - key.G;
+                int db = b - key.B;
+                return dr * dr + dg * dg + db * db <= tol2;
+            }
+
+            var seeds = new (int x, int y)[]
+            {
+                (0, 0),
+                (w - 1, 0),
+                (0, h - 1),
+                (w - 1, h - 1),
+            };
+
+            foreach (var (sx, sy) in seeds)
+            {
+                if (sx < 0 || sy < 0 || sx >= w || sy >= h)
                 {
-                    int idx = (y * w + x) * 4;
-                    byte b = ptr[idx];
-                    byte g = ptr[idx + 1];
-                    byte r = ptr[idx + 2];
-                    // Simple color distance.
-                    int dr = r - key.R;
-                    int dg = g - key.G;
-                    int db = b - key.B;
-                    if (dr * dr + dg * dg + db * db < 30 * 30)
+                    continue;
+                }
+                if (visited[sy * w + sx])
+                {
+                    continue;
+                }
+                if (!Matches(sx, sy))
+                {
+                    continue;
+                }
+
+                var queue = new Queue<(int x, int y)>();
+                queue.Enqueue((sx, sy));
+                visited[sy * w + sx] = true;
+
+                while (queue.Count > 0)
+                {
+                    var (x, y) = queue.Dequeue();
+                    int idx = y * rowBytes + x * 4;
+                    basePtr[idx + 3] = 0;
+
+                    if (x > 0 && !visited[y * w + (x - 1)] && Matches(x - 1, y))
                     {
-                        ptr[idx + 3] = 0;
+                        visited[y * w + (x - 1)] = true;
+                        queue.Enqueue((x - 1, y));
+                    }
+                    if (x < w - 1 && !visited[y * w + (x + 1)] && Matches(x + 1, y))
+                    {
+                        visited[y * w + (x + 1)] = true;
+                        queue.Enqueue((x + 1, y));
+                    }
+                    if (y > 0 && !visited[(y - 1) * w + x] && Matches(x, y - 1))
+                    {
+                        visited[(y - 1) * w + x] = true;
+                        queue.Enqueue((x, y - 1));
+                    }
+                    if (y < h - 1 && !visited[(y + 1) * w + x] && Matches(x, y + 1))
+                    {
+                        visited[(y + 1) * w + x] = true;
+                        queue.Enqueue((x, y + 1));
                     }
                 }
             }
@@ -367,19 +444,12 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
 
     private void UpdateFrameImage()
     {
-        if (_gifFrames is null || _frameImage is null)
+        if (_gifFrameBitmaps is null || _frameImage is null)
         {
             return;
         }
 
-        var sk = _gifFrames[_currentFrame];
-        using var data = sk.Encode(SKEncodedImageFormat.Png, 100);
-        using var ms = data.AsStream();
-        var bmp = new Bitmap(ms);
-
-        _frameWriteable?.Dispose();
-        _frameWriteable = null;
-        _frameImage.Source = bmp;
+        _frameImage.Source = _gifFrameBitmaps[_currentFrame];
     }
 
     private void StartFrameTimer()
@@ -398,12 +468,12 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         _frameTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(10, duration));
         _frameTimer.Tick += (_, _) =>
         {
-            if (_gifFrames is null || _gifDurations is null)
+            if (_gifFrameBitmaps is null || _gifDurations is null)
             {
                 return;
             }
 
-            _currentFrame = (_currentFrame + 1) % _gifFrames.Length;
+            _currentFrame = (_currentFrame + 1) % _gifFrameBitmaps.Length;
             UpdateFrameImage();
             _frameTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(10, _gifDurations[_currentFrame]));
         };
@@ -430,7 +500,7 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         }
 
         var clone = sk.Copy();
-        ApplyChromaKeyStatic(clone, chromaKey.Value);
+        ApplyMagicWandStatic(clone, chromaKey.Value);
 
         using var data = clone.Encode(SKEncodedImageFormat.Png, 100);
         using var ms = data.AsStream();
@@ -439,32 +509,9 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
         return bmp;
     }
 
-    private static void ApplyChromaKeyStatic(SKBitmap bitmap, Color key)
+    private static void ApplyMagicWandStatic(SKBitmap bitmap, Color key, int tolerance = 20)
     {
-        var pixels = bitmap.GetPixels();
-        int w = bitmap.Width;
-        int h = bitmap.Height;
-        unsafe
-        {
-            var ptr = (byte*)pixels.ToPointer();
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    int idx = (y * w + x) * 4;
-                    byte b = ptr[idx];
-                    byte g = ptr[idx + 1];
-                    byte r = ptr[idx + 2];
-                    int dr = r - key.R;
-                    int dg = g - key.G;
-                    int db = b - key.B;
-                    if (dr * dr + dg * dg + db * db < 30 * 30)
-                    {
-                        ptr[idx + 3] = 0;
-                    }
-                }
-            }
-        }
+        ApplyMagicWand(bitmap, key, tolerance);
     }
 
     private static GifStreamSource LoadGifSource(string gifPath)
@@ -590,14 +637,14 @@ public sealed class GifOverlayWindow : Window, IGifOverlay
             try { _staticBitmap.Dispose(); } catch { }
         }
 
-        if (_gifFrames is not null)
+        if (_gifFrameBitmaps is not null)
         {
-            foreach (var f in _gifFrames)
+            foreach (var f in _gifFrameBitmaps)
             {
                 try { f.Dispose(); } catch { }
             }
         }
 
-        try { _frameWriteable?.Dispose(); } catch { }
+
     }
 }

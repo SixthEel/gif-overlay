@@ -251,14 +251,14 @@ public partial class MainWindow : Window
         var text = ChromaKeyTextBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(text))
         {
-            _manager.SetChromaKeyColor(null);
+            _manager.SetMagicWandColor(null);
             return;
         }
 
         try
         {
             var color = Color.Parse(text);
-            _manager.SetChromaKeyColor(color);
+            _manager.SetMagicWandColor(color);
         }
         catch
         {
@@ -269,7 +269,7 @@ public partial class MainWindow : Window
     private void OnClearChromaKeyClick(object? sender, RoutedEventArgs e)
     {
         ChromaKeyTextBox.Text = string.Empty;
-        _manager.SetChromaKeyColor(null);
+        _manager.SetMagicWandColor(null);
     }
 
     private void CreateTrayIcon()

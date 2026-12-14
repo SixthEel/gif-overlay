@@ -18,7 +18,10 @@ public interface IGifOverlay : IDisposable
     /// <summary>When true, mouse input passes through the overlay to windows underneath.</summary>
     bool ClickThroughEnabled { get; set; }
 
-    /// <summary>Color to remove (chroma key), or null for none.</summary>
+    /// <summary>Color to remove (magic wand), or null for none.</summary>
+    Color? MagicWandColor { get; set; }
+
+    /// <summary>Color to remove (chroma key), or null for none (alias for <see cref="MagicWandColor"/>).</summary>
     Color? ChromaKeyColor { get; set; }
 
     /// <summary>Overall overlay opacity (0.0 - 1.0).</summary>

@@ -49,8 +49,15 @@ public sealed class GifManager
     /// <summary>Whether overlays currently pass mouse input through to the windows underneath.</summary>
     public bool ClickThroughEnabled { get; private set; } = true;
 
-    /// <summary>Chroma key color to remove from overlays, or null for none.</summary>
-    public Color? ChromaKeyColor { get; private set; }
+    /// <summary>Magic wand color to remove from overlays, or null for none.</summary>
+    public Color? MagicWandColor { get; private set; }
+
+    /// <summary>Chroma key color to remove from overlays, or null for none (alias for <see cref="MagicWandColor"/>).</summary>
+    public Color? ChromaKeyColor
+    {
+        get => MagicWandColor;
+        private set => MagicWandColor = value;
+    }
 
     /// <summary>Overall overlay opacity (0.0 - 1.0).</summary>
     public double OverlayOpacity { get; private set; } = 1.0;
@@ -190,23 +197,26 @@ public sealed class GifManager
         OnStateChanged();
     }
 
-    /// <summary>Sets the chroma key color and applies it to every active overlay.</summary>
-    public void SetChromaKeyColor(Color? color)
+    /// <summary>Sets the magic wand color and applies it to every active overlay.</summary>
+    public void SetMagicWandColor(Color? color)
     {
-        if (ChromaKeyColor == color)
+        if (MagicWandColor == color)
         {
             return;
         }
 
-        ChromaKeyColor = color;
+        MagicWandColor = color;
 
         foreach (var overlay in _activeOverlays.ToList())
         {
-            overlay.ChromaKeyColor = color;
+            overlay.MagicWandColor = color;
         }
 
         OnStateChanged();
     }
+
+    /// <summary>Sets the chroma key color and applies it to every active overlay (alias).</summary>
+    public void SetChromaKeyColor(Color? color) => SetMagicWandColor(color);
 
     /// <summary>Sets overlay opacity and applies it to every active overlay.</summary>
     public void SetOverlayOpacity(double opacity)

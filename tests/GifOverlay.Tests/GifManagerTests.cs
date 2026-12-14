@@ -344,6 +344,12 @@ public class GifManagerTests
 
         public Color? ChromaKeyColor { get; set; }
 
+        public Color? MagicWandColor
+        {
+            get => ChromaKeyColor;
+            set => ChromaKeyColor = value;
+        }
+
         public double OverlayOpacity { get; set; } = 1.0;
 
         public bool IsClosed { get; private set; }
