@@ -1,0 +1,67 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore & build
+        run: dotnet build src/GifOverlay/GifOverlay.csproj -c Release
+      - name: Publish
+        run: dotnet publish src/GifOverlay/GifOverlay.csproj -c Release -r win-x64 --self-contained true -o dist/win
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: GifOverlay-windows-x64
+          path: dist/win/GifOverlay.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish
+        run: dotnet publish src/GifOverlay/GifOverlay.csproj -c Release -r linux-x64 --self-contained true -o dist/linux
+      - name: Download appimagetool
+        run: |
+          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          set -e
+          mkdir -p AppDir/usr/bin
+          cp -r dist/linux/* AppDir/usr/bin/
+          mkdir -p AppDir/usr/share/applications
+          cat > AppDir/gif-overlay.desktop <<'EOF'
+          [Desktop Entry]
+          Name=GIF Overlay
+          Exec=GifOverlay
+          Icon=gif-overlay
+          Type=Application
+          Categories=Utility;
+          EOF
+          cp src/GifOverlay/Assets/icon.png AppDir/gif-overlay.png
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/bash
+          exec "$(dirname "$0")/usr/bin/GifOverlay" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          /tmp/appimagetool AppDir GifOverlay-x86_64.AppImage
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: GifOverlay-linux-x86_64
+          path: GifOverlay-x86_64.AppImage
